@@ -47,6 +47,7 @@ require("cmake").setup({
     source_dir = ".",
     default_build_type = "Debug", -- assume this if build system reports ""
     build_types = { "MinSizeRel", "Debug", "Release", "RelWithDebInfo" }
+    persist = true, -- remember the build type and target per directory (cwd) between sessions
     user_args = {
         configuration = {},
         build = {},

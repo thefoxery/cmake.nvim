@@ -2,16 +2,36 @@
 local config = require("cmake.config")
 local util = require("cmake.internal.util")
 local cmake = require("cmake.internal.cmake")
+local persist = require("cmake.internal.persist")
 
 local M = {}
 
 M.PLUGIN_NAME = "cmake.nvim"
+
+-- the selection saved for the current directory, the defaults when there is none
+local function restore()
+    local saved = config.persist and persist.load(vim.fn.getcwd()) or {}
+    config.build_type = vim.tbl_contains(config.build_types, saved.build_type) and saved.build_type or config.default_build_type
+    config.build_target = type(saved.build_target) == "string" and saved.build_target or ""
+end
+
+local function save()
+    if config.persist then
+        persist.save(vim.fn.getcwd(), { build_type = config.build_type, build_target = config.build_target })
+    end
+end
 
 function M.setup(user_opts)
     config.load_opts(user_opts)
     config.is_setup = true
 
     require("cmake.commands")
+
+    restore()
+    vim.api.nvim_create_autocmd("DirChanged", {
+        group = vim.api.nvim_create_augroup("cmake_nvim_persist", { clear = true }),
+        callback = restore,
+    })
 end
 
 ---
@@ -60,6 +80,7 @@ end
 
 function M.set_build_type(build_type)
     config.build_type = build_type
+    save()
 end
 
 function M.get_build_targets()
@@ -72,6 +93,7 @@ end
 
 function M.set_build_target(build_target)
     config.build_target = build_target
+    save()
 end
 
 ---
