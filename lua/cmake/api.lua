@@ -97,11 +97,11 @@ function M.set_build_target(build_target)
 end
 
 ---
---- Generate a project build system
+--- Configure a project: generates its build system in the build dir
 ---     cmake [<options>] -B <build-dir> [-S <source-dir>]
 ---     cmake [<options>] <source-dir | build-dir>
 ---
-function M.generate(user_opts)
+function M.configure(user_opts)
     local base_error = "Failed creating CMake configuration command"
     local opts = vim.tbl_deep_extend("keep", user_opts or {}, config)
 

@@ -6,7 +6,7 @@
 This plugin aims to provide two main things
 - A "future proof" robust interface to interact with CMake
 - A public api with methods for common workflows
-    - Generate build system
+    - Configure project (generate build system)
     - Build project
     - Install project
     - Uninstall project
@@ -76,10 +76,10 @@ Method will try its best to verify the cmake executable.
 local cmake = require("cmake")
 ```
 
-#### Generate
+#### Configure
 
 ```lua
-require("cmake").generate({
+require("cmake").configure({
     cmake_executable = "cmake",
     source_dir = ".",
     build_dir = "build",
