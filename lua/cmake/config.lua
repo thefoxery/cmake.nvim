@@ -10,6 +10,7 @@ local M = {
     default_build_type = "Debug",
     build_target = "",
     persist = true,
+    runner = nil,
     user_args = {
         configuration = {},
         build = {},
@@ -28,6 +29,8 @@ function M.load_opts(user_opts)
     M.default_build_type = util.resolve(user_opts.default_build_type) or M.default_build_type
     M.build_type = M.default_build_type
     M.build_target = M.build_target
+    -- a function itself, not resolved
+    M.runner = user_opts.runner or M.runner
     if user_opts.persist ~= nil then
         M.persist = util.resolve(user_opts.persist)
     end

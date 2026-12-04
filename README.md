@@ -52,7 +52,31 @@ require("cmake").setup({
         configuration = {},
         build = {},
     },
+    -- runs the plugin's commands, nil: in a terminal split
+    -- command is an argv list, opts.kind is configure, build, clean, install, uninstall, script,
+    -- tool or run, opts.cwd the directory to run in
+    runner = nil, -- function(command, opts) end
 })
+```
+
+### Commands
+
+`:CMakeConfigure`, `:CMakeBuild`, `:CMakeClean`, `:CMakeInstall`, `:CMakeUninstall`,
+`:CMakeSelectTarget`, `:CMakeSelectBuildType`
+
+### Commands as argv lists
+
+```lua
+require("cmake").configure_command()
+require("cmake").build_command(target) -- target nil: every target
+require("cmake").clean_command()
+```
+
+### State
+
+```lua
+require("cmake").is_configured() -- the build dir has a CMakeCache.txt
+require("cmake").is_up_to_date(target) -- nothing to rebuild (Ninja, Unix Makefiles), nil: can't tell
 ```
 
 ## Public API

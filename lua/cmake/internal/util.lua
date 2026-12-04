@@ -16,15 +16,32 @@ function M.is_executable(path)
     return vim.fn.executable(path) == 1
 end
 
+--- Opens a terminal split running command (an argv list)
+function M.run_in_terminal(command)
+    vim.cmd("botright split | enew")
+    if vim.fn.has("nvim-0.11") == 1 then
+        vim.fn.jobstart(command, { term = true })
+    else
+        vim.fn.termopen(command)
+    end
+end
+
+--- Runs command (an argv list) with the user's runner, else in a terminal split
+---@param opts? { kind?: string, dry_run?: boolean }
 function M.execute_command(command, opts)
     opts = opts or {}
 
     if opts.dry_run then
-        print(string.format("[dry run] %s", command))
+        print(string.format("[dry run] %s", table.concat(command, " ")))
         return
     end
 
-    vim.cmd("botright split | terminal echo executing: " .. command .. "; " .. command)
+    local runner = require("cmake.config").runner
+    if runner then
+        runner(command, { kind = opts.kind, cwd = vim.fn.getcwd() })
+    else
+        M.run_in_terminal(command)
+    end
 end
 
 function M.read_file(path)

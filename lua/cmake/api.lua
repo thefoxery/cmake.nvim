@@ -97,6 +97,75 @@ function M.set_build_target(build_target)
 end
 
 ---
+--- Commands as argv lists, for running them another way than the plugin does
+---
+
+function M.configure_command()
+    return cmake.create_configure_command(config.cmake_executable, config.source_dir, config.build_dir,
+        config.build_type, config.user_args.configuration)
+end
+
+--- target nil or "": every target
+function M.build_command(target)
+    return cmake.create_build_command(config.cmake_executable, config.build_dir, config.build_type,
+        config.user_args.build, target)
+end
+
+function M.clean_command()
+    return cmake.create_clean_command(config.cmake_executable, config.build_dir, config.build_type)
+end
+
+---
+--- State
+---
+
+local function cache_path()
+    return vim.fs.joinpath(config.build_dir, "CMakeCache.txt")
+end
+
+--- Whether the build dir has been configured
+function M.is_configured()
+    return vim.uv.fs_stat(cache_path()) ~= nil
+end
+
+local function generator()
+    local file = io.open(cache_path(), "r")
+    if not file then
+        return nil
+    end
+    local content = file:read("*a")
+    file:close()
+    return content:match("\nCMAKE_GENERATOR:INTERNAL=([^\n]*)")
+end
+
+--- Whether target (nil: every target) needs no rebuild, asked the build tool without building.
+--- nil when it can't tell: not configured, or a generator other than Ninja and Unix Makefiles
+---@return boolean|nil
+function M.is_up_to_date(target)
+    local gen = generator()
+    if gen == nil then
+        return nil
+    end
+    target = (target and target ~= "") and target or nil
+    if gen:match("^Ninja") then
+        local result = vim.system({ "ninja", "-C", config.build_dir, "-n", target }, { text = true }):wait()
+        if result.code ~= 0 then
+            return nil
+        end
+        return result.stdout:find("no work to do", 1, true) ~= nil
+    elseif gen:match("Makefiles$") then
+        -- make -q can't tell: CMake's makefiles always run their own check first. A dry run prints
+        -- compile and link lines only when there is something to rebuild
+        local result = vim.system({ "make", "-C", config.build_dir, "-n", target }, { text = true }):wait()
+        if result.code ~= 0 then
+            return nil
+        end
+        return not (result.stdout:find("cmake_link_script", 1, true) or result.stdout:find("%s%-o%s"))
+    end
+    return nil
+end
+
+---
 --- Configure a project: generates its build system in the build dir
 ---     cmake [<options>] -B <build-dir> [-S <source-dir>]
 ---     cmake [<options>] <source-dir | build-dir>
@@ -134,7 +203,7 @@ function M.configure(user_opts)
         opts.user_args.configuration
     )
 
-    util.execute_command(command)
+    util.execute_command(command, { kind = "configure" })
     return true
 end
 
@@ -147,7 +216,7 @@ function M.build(user_opts)
     local base_error = "Failed creating CMake build command"
 
     if not util.is_executable(opts.cmake_executable) then
-        vim.notfy(string.format("[%s] %s: CMake executable '%s' is not an executable", M.PLUGIN_NAME, base_error, opts.cmake_executable), vim.log.levels.ERROR)
+        vim.notify(string.format("[%s] %s: CMake executable '%s' is not an executable", M.PLUGIN_NAME, base_error, opts.cmake_executable), vim.log.levels.ERROR)
         return false
     end
 
@@ -168,7 +237,7 @@ function M.build(user_opts)
         opts.user_args.build
     )
 
-    util.execute_command(command)
+    util.execute_command(command, { kind = "build" })
     return true
 end
 
@@ -181,7 +250,7 @@ function M.install(user_opts)
     local base_error = "Failed creating CMake install command"
 
     if not util.is_executable(opts.cmake_executable) then
-        vim.notfy(string.format("[%s] %s: CMake executable '%s' is not an executable", M.PLUGIN_NAME, base_error, opts.cmake_executable), vim.log.levels.ERROR)
+        vim.notify(string.format("[%s] %s: CMake executable '%s' is not an executable", M.PLUGIN_NAME, base_error, opts.cmake_executable), vim.log.levels.ERROR)
         return false
     end
 
@@ -198,7 +267,7 @@ function M.install(user_opts)
         opts.user_args.install
     )
 
-    util.execute_command(command)
+    util.execute_command(command, { kind = "install" })
     return true
 end
 
@@ -211,8 +280,21 @@ function M.uninstall(user_opts)
         return false
     end
 
-    local command = cmake.create_uninstall_commmand(opts.build_dir)
-    util.execute_command(command)
+    local command = cmake.create_uninstall_command(opts.build_dir)
+    util.execute_command(command, { kind = "uninstall" })
+    return true
+end
+
+---
+--- Remove the build output
+---     cmake --build <build-dir> --config <type> --target clean
+---
+function M.clean()
+    if not M.is_configured() then
+        vim.notify(string.format("[%s] The build is not configured yet (:CMakeConfigure)", M.PLUGIN_NAME), vim.log.levels.ERROR)
+        return false
+    end
+    util.execute_command(M.clean_command(), { kind = "clean" })
     return true
 end
 
@@ -223,12 +305,12 @@ end
 function M.run_cmdline_tool(cmake_executable, command, options)
     local base_error = "Failed creating run cmdline tool command"
     if not util.is_executable(cmake_executable) then
-        vim.notfy(string.format("[%s] %s: CMake executable '%s' is not an executable", M.PLUGIN_NAME, base_error, cmake_executable), vim.log.levels.ERROR)
+        vim.notify(string.format("[%s] %s: CMake executable '%s' is not an executable", M.PLUGIN_NAME, base_error, cmake_executable), vim.log.levels.ERROR)
         return false
     end
 
     local cmd = cmake.create_run_cmdline_tool_command(cmake_executable, command, options)
-    util.execute_command(cmd)
+    util.execute_command(cmd, { kind = "tool" })
     return true
 end
 
@@ -240,12 +322,12 @@ function M.run_cmake_script(cmake_executable, vars, cmake_script_file)
     local base_error = "Failed running CMake script"
 
     if not util.is_executable(cmake_executable) then
-        vim.notfy(string.format("[%s] %s: CMake executable '%s' is not an executable", M.PLUGIN_NAME, base_error, cmake_executable), vim.log.levels.ERROR)
+        vim.notify(string.format("[%s] %s: CMake executable '%s' is not an executable", M.PLUGIN_NAME, base_error, cmake_executable), vim.log.levels.ERROR)
         return false
     end
 
     if vim.fn.filereadable(cmake_script_file) == 0 then
-        vim.notfy(string.format("[%s] %s: CMake script '%s' is not a file", M.PLUGIN_NAME, base_error, cmake_script_file), vim.log.levels.ERROR)
+        vim.notify(string.format("[%s] %s: CMake script '%s' is not a file", M.PLUGIN_NAME, base_error, cmake_script_file), vim.log.levels.ERROR)
         return false
     end
 
@@ -255,7 +337,7 @@ function M.run_cmake_script(cmake_executable, vars, cmake_script_file)
         cmake_script_file
     )
 
-    util.execute_command(command)
+    util.execute_command(command, { kind = "script" })
     return true
 end
 
@@ -274,11 +356,11 @@ function M.configure_preset(user_opts)
             }
 
             local command = cmake.create_command(
-                opts.cmake_xecutable,
+                opts.cmake_executable,
                 args
             )
 
-            util.execute_command(command)
+            util.execute_command(command, { kind = "configure" })
             return true
         end
     end
@@ -303,7 +385,7 @@ function M.build_preset(user_opts)
                 args
             )
 
-            util.execute_command(command)
+            util.execute_command(command, { kind = "build" })
             return true
         end
     end
@@ -354,7 +436,7 @@ function M.run_build_target()
         vim.notify(string.format("binary not found: %s", path), vim.log.levels.ERROR)
         return
     end
-    util.execute_command(path)
+    util.execute_command({ path }, { kind = "run" })
 end
 
 return M

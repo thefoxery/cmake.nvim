@@ -9,89 +9,60 @@ function M.is_project_directory()
     return vim.fn.glob(M.CMAKELISTS_FILE_NAME) ~= ""
 end
 
-function M.create_command(cmake_executable, args)
-    local command = cmake_executable
-    if args and #args > 0 then
-        command = string.format("%s %s", command, table.concat(args, " "))
+local function append(list, items)
+    for _, item in ipairs(items or {}) do
+        table.insert(list, item)
     end
-    return command
+    return list
+end
+
+--- Commands are argv lists: no shell, so paths with spaces or shell characters stay one argument
+---@return string[]
+function M.create_command(cmake_executable, args)
+    return append({ cmake_executable }, args)
 end
 
 function M.create_configure_command(cmake_executable, source_dir, build_dir, build_type, args)
-    local all_args = {
-        string.format("-S %s", source_dir),
-        string.format("-B %s", build_dir),
-        string.format("-DCMAKE_BUILD_TYPE=%s", build_type),
-    }
-
-    for _, arg in ipairs(args) do
-        table.insert(all_args, arg)
-    end
-
-    return M.create_command(cmake_executable, all_args)
+    return append({ cmake_executable, "-S", source_dir, "-B", build_dir, "-DCMAKE_BUILD_TYPE=" .. build_type }, args)
 end
 
-function M.create_configure_command_trace(cmake_executable, source_dir, build_dir, build_type, args)
-    local command = M.create_configure_command(
-        cmake_executable,
-        source_dir,
-        build_dir,
-        build_type,
-        args
-    )
-    return string.format("%s --trace-expand 2>&1", command)
+--- The target comes before the user args, they may end with -- and native build tool flags
+function M.create_build_command(cmake_executable, build_dir, build_type, args, target)
+    local command = { cmake_executable, "--build", build_dir, "--config", build_type }
+    if target and target ~= "" then
+        append(command, { "--target", target })
+    end
+    return append(command, args)
 end
 
-function M.create_build_command(cmake_executable, build_dir, build_type, args)
-    local all_args = {
-        string.format("--build %s", build_dir),
-        string.format("--config %s", build_type),
-    }
-
-    for _, arg in ipairs(args) do
-        table.insert(all_args, arg)
-    end
-
-    return M.create_command(cmake_executable, all_args)
+function M.create_clean_command(cmake_executable, build_dir, build_type)
+    return M.create_build_command(cmake_executable, build_dir, build_type, {}, "clean")
 end
 
 function M.create_install_command(cmake_executable, build_dir, options)
-    local args = {
-        string.format("--install %s", build_dir)
-    }
-
-    for _, arg in ipairs(options or {}) do
-        table.insert(args, arg)
-    end
-
-    return M.create_command(cmake_executable, args)
+    return append({ cmake_executable, "--install", build_dir }, options)
 end
 
+--- Removes the files the last install wrote (CMake has no uninstall of its own)
 function M.create_uninstall_command(build_dir)
-    return string.format("xargs rm -v < %s/install_manifest.txt", build_dir)
+    return { "sh", "-c", 'xargs rm -v < "$1"', "sh", build_dir .. "/install_manifest.txt" }
 end
 
 function M.create_run_script_command(cmake_executable, vars, script_file)
-    local args = {}
+    local command = { cmake_executable }
     for var, value in pairs(vars or {}) do
-        table.insert(args, string.format("-D %s=%s", var, value))
+        append(command, { "-D", var .. "=" .. value })
     end
-
-    table.insert(args, string.format("-P %s", script_file))
-
-    return M.create_command(cmake_executable, args)
+    return append(command, { "-P", script_file })
 end
 
 function M.create_run_cmdline_tool_command(cmake_executable, command, options)
-    local args = {
-        string.format("-E %s", command)
-    }
+    return append({ cmake_executable, "-E", command }, options)
+end
 
-    for _, arg in ipairs(options or {}) do
-        table.insert(args, arg)
-    end
-
-    return M.create_command(cmake_executable, args)
+--- The command line for a shell, every argument quoted
+function M.to_shell(command)
+    return table.concat(vim.tbl_map(vim.fn.shellescape, command), " ")
 end
 
 local function parse_trace_line(line)
@@ -122,13 +93,13 @@ function M.get_cmake_data(
     build_type,
     args)
 
-    local command = M.create_configure_command_trace(
+    local command = M.to_shell(M.create_configure_command(
         cmake_executable,
         source_dir,
         build_dir,
         build_type,
         args
-    )
+    )) .. " --trace-expand 2>&1"
 
     local trace = {}
 
@@ -197,7 +168,7 @@ end
 function M.get_active_build_targets(build_dir)
     local build_targets = {}
 
-    local result = vim.fn.systemlist(string.format("cmake --build %s --target help", build_dir))
+    local result = vim.fn.systemlist({ "cmake", "--build", build_dir, "--target", "help" })
 
     for i=2, #result do
         table.insert(build_targets, vim.split(vim.trim(result[i]), " ")[2])
