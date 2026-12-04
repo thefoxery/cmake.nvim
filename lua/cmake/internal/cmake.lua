@@ -86,20 +86,9 @@ local function parse_trace_line(line)
     return nil
 end
 
-function M.get_cmake_data(
-    cmake_executable,
-    source_dir,
-    build_dir,
-    build_type,
-    args)
-
-    local command = M.to_shell(M.create_configure_command(
-        cmake_executable,
-        source_dir,
-        build_dir,
-        build_type,
-        args
-    )) .. " --trace-expand 2>&1"
+--- The projects and their targets, from a traced run of configure_command (an argv list)
+function M.get_cmake_data(configure_command)
+    local command = M.to_shell(configure_command) .. " --trace-expand 2>&1"
 
     local trace = {}
 
@@ -114,7 +103,8 @@ function M.get_cmake_data(
     for _, line in ipairs(result) do
         local cmd = parse_trace_line(line)
 
-        if cmd ~= nil then
+        -- CMake's own try-compile projects (compiler checks) are traced too
+        if cmd ~= nil and not cmd.path:find("/CMakeFiles/", 1, true) then
             if cmd.command == "project" then
                 if project ~= nil then
                     table.insert(projects, project)
@@ -261,21 +251,8 @@ function M.get_presets(cmake_executable, type)
     return presets
 end
 
-function M.get_target_binary_relative_path(
-    cmake_executable,
-    source_dir,
-    build_dir,
-    build_type,
-    args,
-    build_target)
-
-    local projects = M.get_cmake_data(
-        cmake_executable,
-        source_dir,
-        build_dir,
-        build_type,
-        args
-    )
+function M.get_target_binary_relative_path(configure_command, build_target)
+    local projects = M.get_cmake_data(configure_command)
 
     ---@diagnostic disable-next-line: undefined-field
     local platform = vim.uv.os_uname().sysname

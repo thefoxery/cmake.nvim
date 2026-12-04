@@ -64,6 +64,12 @@ require("cmake").setup({
 `:CMakeConfigure`, `:CMakeBuild`, `:CMakeClean`, `:CMakeInstall`, `:CMakeUninstall`,
 `:CMakeSelectTarget`, `:CMakeSelectBuildType`
 
+### Presets
+
+With a `CMakePresets.json` or `CMakeUserPresets.json` in the source dir, `get_build_types()` also lists
+its configure presets as `preset:<name>`. With one selected, configure runs `cmake --preset <name>`,
+builds use the build preset for it (else its build dir), and the build dir is the preset's `binaryDir`.
+
 ### Commands as argv lists
 
 ```lua
